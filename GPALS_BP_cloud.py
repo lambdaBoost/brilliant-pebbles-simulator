@@ -38,23 +38,25 @@ SSBM_INTERVAL = 30 #interval between missile launches for an SSBM. 14s from op B
 S1_THRUST = abs(S1_MASS_BURN_RATE * 9.81 *SOLID_ISP)
 S2_THRUST = abs(S2_MASS_BURN_RATE * 9.81 *SOLID_ISP)
 
-final_bp_states = np.empty(shape=(1,3))
+_start_coes = [ earth[ 'radius' ] + PEBBLES_ALTITUDE, 0.00, 0.0, 0.0, 0.0, 0.0 ] #TLE
+_final_bp_states = []
 
 if __name__ == '__main__':
-    
+
 	for i in THRUST_DIRECTION_GRID:
 		for j in THRUST_DIRECTION_GRID:
 			for k in THRUST_DIRECTION_GRID:
-				start_coes = [ earth[ 'radius' ] + PEBBLES_ALTITUDE, 0.00, 0.0, 0.0, 0.0, 0.0 ] #TLE
 				thrust_direction1 = np.array([i,j,k])
+				if not np.any(thrust_direction1): #no direction to thrust in
+					continue
 				thrust_direction1 = thrust_direction1/sum(abs(thrust_direction1)) #normalise direction
 				thrust_direction1 = thrust_direction1 * S1_THRUST
-				
+
 				#stage 1 burn
 				sc   = SC(
 						{
-						'coes'       : start_coes,
-						'tspan'      : SOLID_BURN_TIME, 
+						'coes'       : _start_coes,
+						'tspan'      : SOLID_BURN_TIME,
 						'dt'         : 1,
 						'orbit_perts': { 'J2': True },
 						'thrust': S1_THRUST,
@@ -65,19 +67,19 @@ if __name__ == '__main__':
 						'disable_deorbit': True
 						} )
 				#sc.plot_3d()
-			
+
 
 				post_burn_state1 = sc.states[-1][0:6].tolist() #dont care about mass anymore
-				
+
 				thrust_direction2 = np.array([i,j,k])
 				thrust_direction2 = thrust_direction2/sum(abs(thrust_direction2)) #normalise direction
 				thrust_direction2 = thrust_direction2 * S2_THRUST
-    
+
 				#stage 2 burn
 				sc2   = SC(
 						{
 						'orbit_state': post_burn_state1,
-						'tspan'      : LIQUID_BURN_TIME, 
+						'tspan'      : LIQUID_BURN_TIME,
 						'dt'         : 1,
 						'orbit_perts': { 'J2': True },
 						'thrust': S2_THRUST,
@@ -87,27 +89,27 @@ if __name__ == '__main__':
 						'mass0': MASS2,
 						'disable_deorbit': True
 						} )
-      
+
 				post_burn_state2 = sc2.states[-1][0:6].tolist()
-    
+
 				sc3 = SC(
 						{
 						'orbit_state': post_burn_state2,
-						'tspan'      : INTERCEPT_TIME - SOLID_BURN_TIME - LIQUID_BURN_TIME, 
+						'tspan'      : INTERCEPT_TIME - SOLID_BURN_TIME - LIQUID_BURN_TIME,
 						'dt'         : 1,
 						'orbit_perts': { 'J2': True },
 						'disable_deorbit': True
 						} )
 				#sc2.plot_3d()
-				final_bp_states = np.append(final_bp_states,[sc3.states[-1][0:3]], axis=0)
-    
-	final_bp_states = final_bp_states[1:]
+				_final_bp_states.append(sc3.states[-1][0:3])
+
+	final_bp_states = np.array(_final_bp_states)
 	pt.plot_point_cloud(final_bp_states, args={'azimuth'    : 0, 'elevation':30})
- 
+
 	intercept_envelope = bpt.get_intercept_radius(final_bp_states, INTERCEPT_ALTITUDE)
-	pt.plot_circle_3d(intercept_envelope['center'], 
+	pt.plot_circle_3d(intercept_envelope['center'],
                    intercept_envelope['normal'],
                    intercept_envelope['radius'],
                    num_points=36)
- 
+
 	cluster_requirements = bpt.get_cluster_requirements(intercept_envelope['radius'], INCLINATION, SSBM_INTERVAL)

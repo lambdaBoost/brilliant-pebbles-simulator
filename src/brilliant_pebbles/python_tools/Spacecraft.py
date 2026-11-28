@@ -51,6 +51,10 @@ def null_config():
 	}
 
 class Spacecraft:
+	# furnsh()/str2et() repeat the same work for every propagation, so
+	# remember them per process. keyed by kernel path / date string.
+	_furnished_kernels = set()
+	_et_cache = {}
 
 	def __init__( self, config ):
 		self.config = null_config()
@@ -58,6 +62,7 @@ class Spacecraft:
 			self.config[ key ] = config[ key ]
 
 		if self.config['disable_deorbit']:
+			self.config['cb'] = dict(self.config['cb']) #don't rewrite the shared body
 			self.config['cb']['deorbit_altitude'] = 0
 
 		self.orbit_perts = self.config[ 'orbit_perts' ]
@@ -107,7 +112,7 @@ class Spacecraft:
 		self.check_enter_SOI.__func__.direction = -1
 
 		self.check_min_alt.__func__.terminal = True
-		self.stop_condition_functions        = [ self.check_min_alt ]
+		self.stop_condition_functions        = [ ]
 
 		if 'min_alt' not in self.config[ 'stop_conditions' ].keys():
 			self.config[ 'stop_conditions' ][ 'min_alt' ] =\
@@ -137,13 +142,21 @@ class Spacecraft:
 				self.orbit_perts_funcs_map[ key ] )
 
 	def load_spice_kernels( self ):
-		spice.furnsh( sd.leapseconds_kernel )
-		self.spice_kernels_loaded = [ sd.leapseconds_kernel ]
+		kernel = sd.leapseconds_kernel
+		if kernel not in Spacecraft._furnished_kernels:
+			spice.furnsh( kernel )
+			Spacecraft._furnished_kernels.add( kernel )
+		self.spice_kernels_loaded = [ kernel ]
 
 		if self.config[ 'et0' ] is not None:
 			self.et0 = self.config[ 'et0' ]
 		else:
-			self.et0 = spice.str2et( self.config[ 'date0' ] )
+			date0 = self.config[ 'date0' ]
+			et0   = Spacecraft._et_cache.get( date0 )
+			if et0 is None:
+				et0 = spice.str2et( date0 )
+				Spacecraft._et_cache[ date0 ] = et0
+			self.et0 = et0
 
 	def check_min_alt( self, et, state ):
 		return nt.norm( state[ :3 ] ) -\
@@ -179,34 +192,37 @@ class Spacecraft:
 		return a
 
 	def calc_J2( self, et, state ):
+		cb     = self.cb
 		z2     = state[ 2 ] ** 2
 		norm_r = nt.norm( state[ :3 ] )
 		r2     = norm_r ** 2
 		tx     = state[ 0 ] / norm_r * ( 5 * z2 / r2 - 1 )
 		ty     = state[ 1 ] / norm_r * ( 5 * z2 / r2 - 1 )
 		tz     = state[ 2 ] / norm_r * ( 5 * z2 / r2 - 3 )
-		return 1.5 * self.cb[ 'J2' ] * self.cb[ 'mu' ] *\
-			   self.cb[ 'radius' ] ** 2 \
+		return 1.5 * cb[ 'J2' ] * cb[ 'mu' ] *\
+			   cb[ 'radius' ] ** 2 \
 			 / r2 ** 2 * np.array( [ tx, ty, tz ] )
         
 
 	def diffy_q( self, et, state ):
 		rx, ry, rz, vx, vy, vz, mass = state
+		config    = self.config
+		cb_mu     = self.cb[ 'mu' ]
 		r         = np.array( [ rx, ry, rz ] )
-		mass_dot  = self.config['mass_burn_rate']
+		mass_dot  = config['mass_burn_rate']
 		state_dot = np.zeros( 7 )
-		et       += self.et0
+		#et already counts from the epoch: solve_ivp is given (et0, et0 + tspan)
 
-		a = -r * self.cb[ 'mu' ] / nt.norm( r ) ** 3
+		a = -r * cb_mu / nt.norm( r ) ** 3
 
 		for pert in self.orbit_perts_funcs:
 			a += pert( et, state )
-   
+
 		#add thrust
 		#an absolute hack. applies thrust in x,y,z frame. But what do youknow? At the point we apply it that correcponds to the crafts principal axes!
-		if self.config['thrust'] >0:
-			#a += self.config['thrust_direction']*nt.normed([ vx, vy, vz ])*self.config['thrust']/mass/1000
-			a += self.config['thrust_direction']/mass/1000
+		if config['thrust'] >0 and (et - self.et0) <= config['thrust_duration']:
+			#a += config['thrust_direction']*nt.normed([ vx, vy, vz ])*config['thrust']/mass/1000
+			a += config['thrust_direction']/mass/1000
 			
 				
 

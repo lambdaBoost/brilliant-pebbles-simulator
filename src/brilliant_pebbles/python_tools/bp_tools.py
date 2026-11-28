@@ -59,7 +59,9 @@ def get_intercept_radius(points, intercept_altitude):
 
     # Check for no intersection, containment, or identical centers
     if d > (r1 + r2) or d < abs(r1 - r2) or d == 0:
-        return None
+        raise ValueError(
+            f"intercept sphere (r={r1:.1f}) and reach sphere (r={r2:.1f}, "
+            f"centers {d:.1f} apart) do not intersect")
 
     # Distance from center 1 to the plane of the intersection circle
     a = (r1**2 - r2**2 + d**2) / (2 * d)
@@ -115,8 +117,10 @@ def get_number_or_orbits(inclination, spacing):
     Number of orbits at a given inclination to achieve global coverage
     Simple calculation - take spacing at equator and apply across a flat projection
     """
+    if inclination <= 0 or inclination > 90:
+        raise ValueError(f"inclination must be in (0, 90], got {inclination}")
     inclination_rad = inclination*(math.pi/180)
-    
+
     #coverage is mininised across equator so we take that as limiting factor
     equitorial_spacing = spacing/(math.sin(inclination_rad))
     

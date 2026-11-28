@@ -40,8 +40,6 @@ S2_THRUST = abs(S2_MASS_BURN_RATE * 9.81 *SOLID_ISP)
 
 THRUST_VECTOR = [-1,0,0]
 
-final_bp_states = np.empty(shape=(1,3))
-
 if __name__ == '__main__':
     
 	
@@ -100,4 +98,3 @@ if __name__ == '__main__':
 			'disable_deorbit': True
 			} )
 	sc3.plot_3d()
-	final_bp_states = np.append(final_bp_states,[sc3.states[-1][0:3]], axis=0)
